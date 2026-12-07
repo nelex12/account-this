@@ -17,7 +17,7 @@ import { queryKeys } from './queryKeys';
  */
 
 /** How often the list is refetched while the page is open. */
-const REFETCH_INTERVAL_MS = 30_000;
+const REFETCH_INTERVAL_MS = 5_000;
 
 /** ProblemDetails.detail (Russian, meant for the user) if the body has one. */
 async function readDetail(response: Response): Promise<string | undefined> {
