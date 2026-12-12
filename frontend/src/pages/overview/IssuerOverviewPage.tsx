@@ -50,13 +50,18 @@ function useOnline(): boolean {
 
 /** "Вторник, 29 сентября" */
 function todayTitle(): string {
-  const text = new Date().toLocaleDateString('ru-RU', {
+  const parts = new Intl.DateTimeFormat('ru-RU', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-  });
-  const formatted = text.replace(/^(\S+)\s/, '$1, ');
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+  }).formatToParts(new Date());
+
+  const weekday = parts.find(p => p.type === 'weekday')?.value ?? '';
+  const day = parts.find(p => p.type === 'day')?.value ?? '';
+  const month = parts.find(p => p.type === 'month')?.value ?? '';
+
+  const result = `${weekday}, ${day} ${month}`;
+  return result.charAt(0).toUpperCase() + result.slice(1);
 }
 
 /** "2 часа назад", "только что" */
