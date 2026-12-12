@@ -9,7 +9,7 @@ namespace AccountThis.Api.Controllers;
 [ApiController]
 [Route("api/tools")]
 [Authorize(Roles = "Issuer,Owner")]
-public class ToolsController(IToolsService toolsService) : ControllerBase
+public class ToolsController(IToolsService toolsService, ToolPhotoProcessor photoProcessor) : ControllerBase
 {
     /// <summary>Активные инструменты компании.</summary>
     [HttpGet]
@@ -37,6 +37,53 @@ public class ToolsController(IToolsService toolsService) : ControllerBase
     {
         var tool = await toolsService.GetByIdAsync(User.GetCompanyId(), id, cancellationToken);
         return tool is null ? ToolNotFound(id) : tool;
+    }
+
+    [HttpGet("{id}/photo")]
+    [Produces("image/webp", "application/problem+json")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPhoto(Guid id, CancellationToken cancellationToken)
+    {
+        var webp = await toolsService.GetPhotoAsync(User.GetCompanyId(), id, cancellationToken);
+        if (webp is null)
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: "Фото инструмента не найдено.");
+
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(webp, "image/webp");
+    }
+
+    [HttpPut("{id}/photo")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(ToolPhotoProcessor.MaxRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = ToolPhotoProcessor.MaxRequestBytes)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status415UnsupportedMediaType)]
+    public async Task<IActionResult> PutPhoto(Guid id, [FromForm] ToolPhotoUpload upload, CancellationToken cancellationToken)
+    {
+        byte[] webp;
+        try
+        {
+            webp = await photoProcessor.ProcessAsync(upload.Photo, cancellationToken);
+        }
+        catch (ToolPhotoException error)
+        {
+            return Problem(statusCode: error.StatusCode, detail: error.Message);
+        }
+
+        return await toolsService.SavePhotoAsync(User.GetCompanyId(), id, webp, cancellationToken) ? NoContent() : ToolNotFound(id);
+    }
+
+    [HttpDelete("{id}/photo")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeletePhoto(Guid id, CancellationToken cancellationToken)
+    {
+        return await toolsService.DeletePhotoAsync(User.GetCompanyId(), id, cancellationToken) ? NoContent() : ToolNotFound(id);
     }
 
     /// <summary>Изменение состояния инструмента.</summary>

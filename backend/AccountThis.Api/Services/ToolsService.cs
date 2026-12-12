@@ -14,6 +14,9 @@ public interface IToolsService
 
     // В том числе списанный; null — не найден
     Task<Tool?> GetByIdAsync(Guid companyId, Guid id, CancellationToken cancellationToken);
+    Task<byte[]?> GetPhotoAsync(Guid companyId, Guid id, CancellationToken cancellationToken);
+    Task<bool> SavePhotoAsync(Guid companyId, Guid id, byte[] webp, CancellationToken cancellationToken);
+    Task<bool> DeletePhotoAsync(Guid companyId, Guid id, CancellationToken cancellationToken);
 
     // false — не найден
     Task<bool> UpdateConditionAsync(Guid companyId, Guid actorId, Guid id, UpdateToolConditionRequest request, CancellationToken cancellationToken);
@@ -23,7 +26,10 @@ public interface IToolsService
 
 public class ToolsService(NpgsqlDataSource dataSource, IEventOutbox eventOutbox, TimeProvider timeProvider) : IToolsService
 {
-    private const string ToolColumns = "id, name, condition::text, comment, is_active, holder_id, holder_name, held_since";
+    private const string ToolColumns = """
+        id, name, condition::text, comment, is_active, holder_id, holder_name, held_since,
+        EXISTS (SELECT 1 FROM tool_photos WHERE tool_id = tools_with_holders.id)
+        """;
 
     public async Task<List<Tool>> GetActiveToolsAsync(Guid companyId, CancellationToken cancellationToken)
     {
@@ -89,6 +95,45 @@ public class ToolsService(NpgsqlDataSource dataSource, IEventOutbox eventOutbox,
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken) ? ReadTool(reader) : null;
+    }
+
+    public async Task<byte[]?> GetPhotoAsync(Guid companyId, Guid id, CancellationToken cancellationToken)
+    {
+        await using var cmd = dataSource.CreateCommand("""
+            SELECT p.webp FROM tools t JOIN tool_photos p ON p.tool_id = t.id
+            WHERE t.id = @id AND t.company_id = @companyId
+            """);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("companyId", companyId);
+        return (byte[]?)await cmd.ExecuteScalarAsync(cancellationToken);
+    }
+
+    public async Task<bool> SavePhotoAsync(Guid companyId, Guid id, byte[] webp, CancellationToken cancellationToken)
+    {
+        await using var cmd = dataSource.CreateCommand("""
+            INSERT INTO tool_photos (tool_id, webp)
+            SELECT id, @webp FROM tools WHERE id = @id AND company_id = @companyId
+            ON CONFLICT (tool_id) DO UPDATE SET webp = EXCLUDED.webp
+            """);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("companyId", companyId);
+        cmd.Parameters.AddWithValue("webp", webp);
+        return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
+    public async Task<bool> DeletePhotoAsync(Guid companyId, Guid id, CancellationToken cancellationToken)
+    {
+        await using var cmd = dataSource.CreateCommand("""
+            WITH target AS (
+                SELECT id FROM tools WHERE id = @id AND company_id = @companyId
+            ), removed AS (
+                DELETE FROM tool_photos WHERE tool_id IN (SELECT id FROM target)
+            )
+            SELECT EXISTS (SELECT 1 FROM target)
+            """);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("companyId", companyId);
+        return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
     }
 
     public async Task<bool> UpdateConditionAsync(Guid companyId, Guid actorId, Guid id, UpdateToolConditionRequest request, CancellationToken cancellationToken)
@@ -177,5 +222,6 @@ public class ToolsService(NpgsqlDataSource dataSource, IEventOutbox eventOutbox,
         HolderId = reader.IsDBNull(5) ? null : reader.GetGuid(5),
         HolderName = reader.IsDBNull(6) ? null : reader.GetString(6),
         HeldSince = reader.IsDBNull(7) ? null : reader.GetInt64(7),
+        HasPhoto = reader.GetBoolean(8),
     };
 }

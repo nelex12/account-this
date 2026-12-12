@@ -75,6 +75,7 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ICompaniesService, CompaniesService>();
 builder.Services.AddScoped<IUsersService, UsersService>();
 builder.Services.AddScoped<IToolsService, ToolsService>();
+builder.Services.AddSingleton<ToolPhotoProcessor>();
 builder.Services.AddScoped<ISyncService, SyncService>();
 builder.Services.AddScoped<INotificationsService, NotificationsService>();
 

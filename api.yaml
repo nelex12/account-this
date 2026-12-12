@@ -756,6 +756,90 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/tools/{id}/photo:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Tools]
+      operationId: GetToolPhoto
+      summary: Получить фото инструмента
+      description: Доступно Owner и Issuer своей компании, в том числе для списанного инструмента.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Фото инструмента
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Tools]
+      operationId: PutToolPhoto
+      summary: Добавить или заменить фото инструмента
+      description: |
+        Доступно Owner и Issuer своей компании. Принимает JPEG, PNG или WebP до 10 МиБ и 40 млн пикселей.
+        Сервер сохраняет один кадр в WebP до 1600 пикселей по длинной стороне и до 512 КиБ.
+        Поворот применяется по EXIF. Метаданные удаляются.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo:
+                  type: string
+                  format: binary
+            encoding:
+              photo:
+                contentType: 'image/jpeg, image/png, image/webp'
+      responses:
+        '204':
+          description: Фото сохранено
+        '400':
+          description: Ошибка запроса, пустой или повреждённый файл
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          description: Превышен размер файла, запроса или изображения в пикселях
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    delete:
+      tags: [Tools]
+      operationId: DeleteToolPhoto
+      summary: Удалить фото инструмента
+      description: Доступно Owner и Issuer своей компании. Повторный вызов для своего инструмента возвращает 204.
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Фото удалено или уже отсутствовало
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   # ==========================================
   # СИНХРОНИЗАЦИЯ И ЖУРНАЛ (LOGS)
   # ==========================================
@@ -1509,7 +1593,7 @@ components:
         VALID-записи журнала (view tool_current_holders): если это TAKE — инструмент на руках у сотрудника,
         если GIVE или записей нет — на месте у завхоза, и все три поля равны null.
         Учитываются только синхронизированные записи. Инструмент принадлежит компании вызывающего (поля компании в модели нет).
-      required: [id, name, condition, comment, isActive, holderId, holderName, heldSince]
+      required: [id, name, condition, comment, hasPhoto, isActive, holderId, holderName, heldSince]
       properties:
         id:
           type: string
@@ -1526,6 +1610,9 @@ components:
           nullable: true
           description: Комментарий к инструменту
           example: null
+        hasPhoto:
+          type: boolean
+          description: У инструмента есть фото, доступное через GET /api/tools/{id}/photo.
         isActive:
           type: boolean
           description: false — списан (необратимо)

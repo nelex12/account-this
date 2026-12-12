@@ -22,6 +22,12 @@ public class UpdateToolConditionRequest
     public string? Comment { get; set; }
 }
 
+public class ToolPhotoUpload
+{
+    [Required]
+    public IFormFile Photo { get; set; } = null!;
+}
+
 public class Tool
 {
     public Guid Id { get; set; }
@@ -31,6 +37,7 @@ public class Tool
     public ToolCondition Condition { get; set; }
 
     public string? Comment { get; set; }
+    public bool HasPhoto { get; set; }
 
     public bool IsActive { get; set; }
 

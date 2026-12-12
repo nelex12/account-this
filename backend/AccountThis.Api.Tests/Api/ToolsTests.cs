@@ -27,6 +27,7 @@ public class ToolsTests(ApiFactory factory)
         Assert.Equal("Перфоратор Makita", tool.GetProperty("name").GetString());
         Assert.Equal("Good", tool.GetProperty("condition").GetString());
         Assert.Equal(JsonValueKind.Null, tool.GetProperty("comment").ValueKind);
+        Assert.False(tool.GetProperty("hasPhoto").GetBoolean());
         Assert.True(tool.GetProperty("isActive").GetBoolean());
         Assert.Equal(JsonValueKind.Null, tool.GetProperty("holderId").ValueKind);
         Assert.Equal(JsonValueKind.Null, tool.GetProperty("holderName").ValueKind);
@@ -56,7 +57,7 @@ public class ToolsTests(ApiFactory factory)
         var tool = await (await _client.SendAs(owner, HttpMethod.Get, $"/api/tools/{id}")).ReadJsonAsync();
 
         Assert.Equal(
-            new[] { "comment", "condition", "heldSince", "holderId", "holderName", "id", "isActive", "name" },
+            new[] { "comment", "condition", "hasPhoto", "heldSince", "holderId", "holderName", "id", "isActive", "name" },
             tool.EnumerateObject().Select(p => p.Name).Order());
     }
 
