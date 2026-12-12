@@ -1,0 +1,23 @@
+name: accountthis-telegram-vpn
+
+services:
+  telegram-egress:
+    build: .
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun]
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "1"
+    volumes:
+      - ${AMNEZIA_PROFILE:?Set AMNEZIA_PROFILE to the absolute path of telegram.conf}:/run/amnezia/telegram.conf:ro
+    networks: [accountthis]
+    healthcheck:
+      test: ["CMD", "curl", "--max-time", "8", "--silent", "--show-error", "--fail", "--output", "/dev/null", "--proxy", "http://127.0.0.1:8888", "https://api.telegram.org/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  accountthis:
+    name: accountthis_default
+    external: true

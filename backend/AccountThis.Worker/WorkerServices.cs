@@ -1,3 +1,4 @@
+using System.Net;
 using AccountThis.Shared.Configuration;
 using Npgsql;
 
@@ -15,7 +16,11 @@ public static class WorkerServices
         var telegramToken = configuration["TELEGRAM_BOT_TOKEN"];
         if (!string.IsNullOrWhiteSpace(telegramToken))
         {
-            services.AddSingleton(_ => new TelegramBot(new HttpClient
+            var telegramProxy = configuration["TELEGRAM_HTTPS_PROXY"];
+            services.AddSingleton(_ => new TelegramBot(new HttpClient(new HttpClientHandler
+            {
+                Proxy = string.IsNullOrWhiteSpace(telegramProxy) ? null : new WebProxy(telegramProxy),
+            })
             {
                 BaseAddress = new Uri($"https://api.telegram.org/bot{telegramToken}/"),
                 Timeout = TimeSpan.FromSeconds(35),
