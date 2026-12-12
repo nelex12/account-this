@@ -12,6 +12,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<InternalsVisibleTo Include="AccountThis.Api.Tests" />
 		<ProjectReference Include="..\AccountThis.Shared\AccountThis.Shared.csproj" />
 	</ItemGroup>
 </Project>

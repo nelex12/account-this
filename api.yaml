@@ -629,7 +629,7 @@ paths:
       description: |
         Инструмент добавляется в реестр компании вызывающего. id присваивается базой данных и возвращается
         в ответе — по нему завхоз печатает QR-код инструмента.
-        Новый инструмент создаётся в состоянии Good, без комментария и без держателя.
+        Новый инструмент создаётся в состоянии Good и без держателя. Комментарий можно передать при создании.
         Название — не длиннее 100 символов (попадает в QR сотрудника).
 
         **Требуется роль:** Issuer, Owner.
@@ -943,6 +943,108 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /api/notifications/settings:
+    get:
+      tags: [Notifications]
+      summary: Настройки срока возврата и статус Telegram владельца
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Настройки владельца
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [returnDueHours, telegramLinked, telegramAvailable]
+                properties:
+                  returnDueHours:
+                    type: integer
+                    minimum: 1
+                    maximum: 8760
+                    nullable: true
+                  telegramLinked:
+                    type: boolean
+                  telegramAvailable:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Компания не найдена
+
+    put:
+      tags: [Notifications]
+      summary: Установить срок возврата для компании
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [returnDueHours]
+              properties:
+                returnDueHours:
+                  type: integer
+                  minimum: 1
+                  maximum: 8760
+                  nullable: true
+                  description: Часы с выдачи инструмента. Null отключает уведомления о просрочке.
+      responses:
+        '204':
+          description: Срок сохранён
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/notifications/settings/telegram/link:
+    post:
+      tags: [Notifications]
+      summary: Создать одноразовую ссылку для привязки Telegram владельца
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Ссылка действует 10 минут. Открытие в личном чате бота заменяет текущую привязку.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresAt]
+                properties:
+                  url:
+                    type: string
+                    format: uri
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: Бот не настроен
+
+  /api/notifications/settings/telegram:
+    delete:
+      tags: [Notifications]
+      summary: Отвязать Telegram владельца и аннулировать ссылку
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Telegram отключён
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
 components:
   securitySchemes:
@@ -1282,6 +1384,10 @@ components:
             Название. Попадает в QR сотрудника (toolName в op), поэтому ограничено 100 символами.
             Не пустое и не только из пробелов
           example: "Дрель Bosch GSB 16 RE"
+        comment:
+          type: string
+          nullable: true
+          description: Комментарий к инструменту при создании. Пустая строка сохраняется как null.
 
     UpdateToolConditionRequest:
       type: object
@@ -1418,7 +1524,7 @@ components:
         comment:
           type: string
           nullable: true
-          description: Комментарий (ставится только через PATCH)
+          description: Комментарий к инструменту
           example: null
         isActive:
           type: boolean

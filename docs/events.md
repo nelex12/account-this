@@ -77,7 +77,7 @@ Routing key сообщения — тип события (`user.deactivated`).
 | `auth.logged_in` | `POST /api/auth/login` → 200 | вошедший | `{}` |
 | `auth.session_reuse_detected` | `/api/auth/refresh`: предъявлен погашенный ротацией токен живой сессии (кроме потерянного ответа: 30 с после ротации, выданный взамен не использован) | владелец сессии | `{}` |
 | `auth.password_changed` | `POST /api/auth/change-password` → 200 | сменивший пароль | `revokedSessions` — сколько сессий погашено (новая сессия, выданная в ответе, не в счёт) |
-| `tool.created` | `POST /api/tools` → 201 | вызывающий | `toolId`, `name` |
+| `tool.created` | `POST /api/tools` → 201 | вызывающий | `toolId`, `name`, `comment` при наличии |
 | `tool.updated` | `PATCH /api/tools/{id}` → 200 | вызывающий | `toolId` и переданные поля: `condition`, `comment` |
 | `tool.written_off` | `DELETE /api/tools/{id}`, был активен | Owner | `toolId` |
 | `rental.synced` | `POST /api/sync` → 200, сохранена хотя бы одна новая запись (только повторная отправка события не создаёт) | завхоз | `total` — записей в запросе, `created` — новых (без повторной отправки), `flags` — число новых записей по флагам: `{"VALID": 3, "TIME_DRIFT": 1}` |

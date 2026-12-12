@@ -34,6 +34,20 @@ public class ToolsTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Create_WithComment_PersistsItInToolCard()
+    {
+        var owner = await factory.CreateOwnerAsync(_client);
+        const string comment = "Царапина на корпусе";
+        var response = await _client.SendAs(owner, HttpMethod.Post, "/api/tools", new { name = "Дрель", comment });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.ReadJsonAsync();
+        Assert.Equal(comment, created.GetProperty("comment").GetString());
+        var tool = await GetTool(owner, created.GetProperty("id").GetGuid());
+        Assert.Equal(comment, tool.GetProperty("comment").GetString());
+    }
+
+    [Fact]
     public async Task Tool_HasExactlyContractFields()
     {
         var owner = await factory.CreateOwnerAsync(_client);

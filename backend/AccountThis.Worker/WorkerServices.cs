@@ -12,6 +12,17 @@ public static class WorkerServices
 
         services.AddHostedService<AuditConsumer>();
         services.AddHostedService<NotificationsConsumer>();
+        var telegramToken = configuration["TELEGRAM_BOT_TOKEN"];
+        if (!string.IsNullOrWhiteSpace(telegramToken))
+        {
+            services.AddSingleton(_ => new TelegramBot(new HttpClient
+            {
+                BaseAddress = new Uri($"https://api.telegram.org/bot{telegramToken}/"),
+                Timeout = TimeSpan.FromSeconds(35),
+            }));
+            services.AddHostedService<TelegramLinkWorker>();
+            services.AddHostedService<TelegramDeliveryWorker>();
+        }
         return services;
     }
 }

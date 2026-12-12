@@ -1,3 +1,4 @@
+using AccountThis.Api.Controllers;
 using AccountThis.Worker;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,7 +10,7 @@ using Testcontainers.RabbitMq;
 
 namespace AccountThis.Api.Tests.Infrastructure;
 
-public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+public sealed class ApiFactory : WebApplicationFactory<AuthController>, IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16")
         .WithDatabase("accountthis_test")
@@ -75,6 +76,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         builder.UseSetting("SERVER_SIGNING_KEY", TestKeys.ServerPrivateKey);
         builder.UseSetting("JWT_SIGNING_KEY", TestKeys.JwtSigningKey);
+        builder.UseSetting("TELEGRAM_BOT_TOKEN", "test-token");
+        builder.UseSetting("TELEGRAM_BOT_USERNAME", "AccountThisTestBot");
     }
 
     async Task IAsyncLifetime.DisposeAsync()

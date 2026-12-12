@@ -48,12 +48,13 @@ public class ToolsService(NpgsqlDataSource dataSource, IEventOutbox eventOutbox,
         await using var conn = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
-            "INSERT INTO tools (company_id, name) VALUES (@companyId, @name) " +
+            "INSERT INTO tools (company_id, name, comment) VALUES (@companyId, @name, NULLIF(@comment, '')) " +
             "RETURNING id, name, condition::text, comment, is_active",
             conn,
             transaction);
         cmd.Parameters.AddWithValue("companyId", companyId);
         cmd.Parameters.AddWithValue("name", request.Name);
+        cmd.Parameters.AddWithValue("comment", NpgsqlTypes.NpgsqlDbType.Text, (object?)request.Comment ?? DBNull.Value);
 
         Tool tool;
         await using (var reader = await cmd.ExecuteReaderAsync(cancellationToken))
@@ -69,8 +70,10 @@ public class ToolsService(NpgsqlDataSource dataSource, IEventOutbox eventOutbox,
             };
         }
 
-        await eventOutbox.AddAsync(conn, transaction, EventTypes.ToolCreated, companyId, actorId,
-            new { toolId = tool.Id, name = tool.Name }, cancellationToken);
+        var data = new Dictionary<string, object?> { ["toolId"] = tool.Id, ["name"] = tool.Name };
+        if (tool.Comment is not null)
+            data["comment"] = tool.Comment;
+        await eventOutbox.AddAsync(conn, transaction, EventTypes.ToolCreated, companyId, actorId, data, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return tool;
     }

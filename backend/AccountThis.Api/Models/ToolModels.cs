@@ -9,6 +9,9 @@ public class CreateToolRequest
     [MaxLength(100)]
     [NoNullCharacter]
     public string Name { get; set; } = string.Empty;
+
+    [NoNullCharacter]
+    public string? Comment { get; set; }
 }
 
 public class UpdateToolConditionRequest
