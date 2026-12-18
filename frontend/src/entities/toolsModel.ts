@@ -1,5 +1,3 @@
-
-
 /**
  * Mirrors api.yaml exactly.
  *
@@ -19,7 +17,7 @@ export interface Tool {
   id: string;
   name: string;
   condition: ToolCondition;
-  /** Set only via PATCH /api/tools/{id}; null = no comment. */
+  /** Set via POST /api/tools or PATCH /api/tools/{id}; null = no comment. */
   comment: string | null;
   /** false = written off. Never becomes true again. */
   isActive: boolean;
@@ -31,10 +29,12 @@ export interface Tool {
   heldSince: number | null;
 }
 
-/** api.yaml CreateToolRequest. The server always creates Good / no comment / no holder. */
+/** api.yaml CreateToolRequest. */
 export interface CreateToolRequest {
   /** Max 100 chars — it is embedded in the employee's QR. */
   name: string;
+  /** Optional description; null/empty means no comment. */
+  comment?: string | null;
 }
 
 /**

@@ -1,7 +1,6 @@
 // Dialog for creating a tool: POST /api/tools (Issuer, Owner).
-// api.yaml CreateToolRequest has a single field — `name` (required, max 100 chars,
-// it ends up in the employee's QR). On success the tools list is refetched
-// (useCreateTool invalidates it) and the dialog closes.
+// The request accepts a required name and an optional comment. The server creates
+// the tool in the Good state with no holder; an empty comment is stored as null.
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -27,6 +26,7 @@ interface AddToolDialogProps {
 
 export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
   const [name, setName] = useState('');
+  const [comment, setComment] = useState('');
   const [touched, setTouched] = useState(false);
 
   const { mutate, isPending, error, reset } = useCreateTool();
@@ -35,6 +35,7 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
   useEffect(() => {
     if (open) {
       setName('');
+      setComment('');
       setTouched(false);
       reset();
     }
@@ -48,18 +49,21 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
         ? 'Введите название инструмента'
         : null;
 
-  // Server-side validation message for `name` (400), if any
-  const serverFieldError =
+  // Server-side validation messages (400), if any
+  const serverNameError =
     error instanceof ApiError ? error.fieldErrors?.name?.[0] : undefined;
+  const serverCommentError =
+    error instanceof ApiError ? error.fieldErrors?.comment?.[0] : undefined;
+
   // Anything else (403, 5xx, network): shown above the form
   const generalError =
-    error && !serverFieldError
+    error && !serverNameError && !serverCommentError
       ? error instanceof ApiError
         ? error.message
         : 'Не удалось добавить инструмент. Проверьте соединение'
       : null;
 
-  const fieldError = localError ?? serverFieldError ?? null;
+  const nameError = localError ?? serverNameError ?? null;
   const canSubmit =
     trimmedName.length > 0 && name.length <= TOOL_NAME_MAX_LENGTH && !isPending;
 
@@ -71,7 +75,15 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
     event.preventDefault();
     setTouched(true);
     if (!canSubmit) return;
-    mutate({ name: trimmedName }, { onSuccess: onClose });
+
+    mutate(
+      {
+        name: trimmedName,
+        // The API accepts a nullable comment; normalize whitespace-only input to null.
+        comment: comment.trim() || null,
+      },
+      { onSuccess: onClose },
+    );
   };
 
   return (
@@ -99,18 +111,34 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
                 if (error) reset();
               }}
               onBlur={() => setTouched(true)}
-              error={fieldError !== null}
+              error={nameError !== null}
               helperText={
-                fieldError ??
+                nameError ??
                 `Марка и модель · ${name.length}/${TOOL_NAME_MAX_LENGTH}`
               }
               disabled={isPending}
               fullWidth
             />
 
+            <TextField
+              label="Комментарий"
+              placeholder="Потертости рядом с логотипом"
+              value={comment}
+              onChange={(event) => {
+                setComment(event.target.value);
+                if (error) reset();
+              }}
+              error={Boolean(serverCommentError)}
+              helperText={serverCommentError ?? 'Необязательное описание инструмента'}
+              disabled={isPending}
+              multiline
+              minRows={2}
+              fullWidth
+            />
+
             <DialogContentText variant="body2">
-              Новый инструмент создаётся в состоянии «Исправен», без комментария
-              и без держателя. Состояние и комментарий можно изменить позже.
+              Новый инструмент создаётся в состоянии «Исправен» и без держателя.
+              Состояние и комментарий можно изменить позже в разделе «Подробнее».
             </DialogContentText>
           </Stack>
         </DialogContent>
