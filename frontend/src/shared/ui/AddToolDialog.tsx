@@ -122,7 +122,7 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
 
             <TextField
               label="Комментарий"
-              placeholder="Потертости рядом с логотипом"
+              placeholder="Описание состояния оборудования"
               value={comment}
               onChange={(event) => {
                 setComment(event.target.value);
