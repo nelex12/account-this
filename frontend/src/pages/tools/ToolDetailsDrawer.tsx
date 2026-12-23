@@ -1,7 +1,5 @@
 // src/pages/tools/ToolDetailsDrawer.tsx
-// Right-side drawer with one tool:
-//   - data comes from GET /api/tools/{id} (also works for written-off tools);
-//   - condition and comment are edited via PATCH /api/tools/{id}.
+// Right-side drawer with one tool and its optional photo.
 import { useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -33,12 +31,12 @@ import {
 } from '../../entities/toolsModel';
 import { CloseIcon } from '../../shared/Icons';
 import StatusBadge from '../../shared/ui/StatusBadge';
+import ToolPhotoPanel from './ToolPhotoPanel';
 import { conditionBadge } from './toolCondition';
 
 const conditions: ToolCondition[] = ['Good', 'Damaged', 'Broken'];
 
 interface ToolDetailsDrawerProps {
-  /** id of the tool to show; null = closed. */
   toolId: string | null;
   onClose: () => void;
 }
@@ -54,7 +52,6 @@ export default function ToolDetailsDrawer({ toolId, onClose }: ToolDetailsDrawer
     writeOff.reset();
     onClose();
   };
-
   const handleClose = () => {
     if (update.isPending || writeOff.isPending) return;
     closeNow();
@@ -68,24 +65,12 @@ export default function ToolDetailsDrawer({ toolId, onClose }: ToolDetailsDrawer
       slotProps={{ paper: { sx: { width: 380, maxWidth: '100vw' } } }}
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <Stack
-          direction="row"
-          sx={{ alignItems: 'center', justifyContent: 'space-between', px: 3, py: 2 }}
-        >
+        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', px: 3, py: 2 }}>
           <Typography variant="h6">Данные инструмента</Typography>
-          <IconButton onClick={handleClose} aria-label="Закрыть" edge="end">
-            <CloseIcon />
-          </IconButton>
+          <IconButton onClick={handleClose} aria-label="Закрыть" edge="end"><CloseIcon /></IconButton>
         </Stack>
-
         <Divider />
-
-        {isLoading && (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-            <CircularProgress />
-          </Box>
-        )}
-
+        {isLoading && <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>}
         {error && (
           <Box sx={{ p: 3 }}>
             <Alert severity="error">
@@ -93,11 +78,9 @@ export default function ToolDetailsDrawer({ toolId, onClose }: ToolDetailsDrawer
             </Alert>
           </Box>
         )}
-
         {tool && (
-          // key: when the server data changes (after a save) the form restarts from it
           <ToolDetailsBody
-            key={`${tool.id}:${tool.condition}:${tool.comment ?? ''}`}
+            key={`${tool.id}:${tool.condition}:${tool.comment ?? ''}:${tool.hasPhoto}`}
             tool={tool}
             update={update}
             writeOff={writeOff}
@@ -110,41 +93,33 @@ export default function ToolDetailsDrawer({ toolId, onClose }: ToolDetailsDrawer
   );
 }
 
-/* ---------------------------------- Body ----------------------------------- */
-
 interface ToolDetailsBodyProps {
   tool: Tool;
   update: ReturnType<typeof useUpdateToolCondition>;
   writeOff: ReturnType<typeof useDeleteTool>;
   onClose: () => void;
-  /** Called after a successful write-off; closes the drawer unconditionally. */
   onWrittenOff: () => void;
 }
 
 function ToolDetailsBody({ tool, update, writeOff, onClose, onWrittenOff }: ToolDetailsBodyProps) {
   const { user } = useAuth();
-  // DELETE /api/tools/{id} is Owner only; written-off tools can't be written off again
   const canWriteOff = user?.role === 'Owner' && tool.isActive;
+  const canManagePhoto = user?.role === 'Owner' || user?.role === 'Issuer';
   const [confirmOpen, setConfirmOpen] = useState(false);
-
   const [condition, setCondition] = useState<ToolCondition>(tool.condition);
   const [comment, setComment] = useState(tool.comment ?? '');
 
   const conditionChanged = condition !== tool.condition;
   const commentChanged = comment !== (tool.comment ?? '');
   const changed = conditionChanged || commentChanged;
-
   const { isPending, isSuccess, error, reset, mutate } = update;
   const fieldErrors = error instanceof ApiError ? error.fieldErrors : undefined;
   const generalError =
     error && !fieldErrors
-      ? error instanceof ApiError
-        ? error.message
-        : 'Не удалось сохранить. Проверьте соединение'
+      ? error instanceof ApiError ? error.message : 'Не удалось сохранить. Проверьте соединение'
       : null;
 
   const handleSave = () => {
-    // Only changed fields are sent: absent = unchanged; comment "" clears it
     const payload: UpdateToolConditionRequest = {};
     if (conditionChanged) payload.condition = condition;
     if (commentChanged) payload.comment = comment;
@@ -164,62 +139,37 @@ function ToolDetailsBody({ tool, update, writeOff, onClose, onWrittenOff }: Tool
     <>
       <Box sx={{ flexGrow: 1, overflow: 'auto', px: 3, py: 2 }}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-          <Typography variant="h6" sx={{ flexGrow: 1, wordBreak: 'break-word' }}>
-            {tool.name}
-          </Typography>
+          <Typography variant="h6" sx={{ flexGrow: 1, wordBreak: 'break-word' }}>{tool.name}</Typography>
           {!tool.isActive && <Chip size="small" label="Списан" />}
         </Stack>
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{ display: 'block', mb: 2, wordBreak: 'break-all' }}
-        >
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2, wordBreak: 'break-all' }}>
           {tool.id}
         </Typography>
 
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            columnGap: 2,
-            rowGap: 2,
-            mb: 3,
-          }}
-        >
-          <Field label="Состояние">
-            <StatusBadge {...conditionBadge[tool.condition]} />
-          </Field>
-          <Field label="Где находится">
-            <Typography variant="body2">{getToolLocation(tool)}</Typography>
-          </Field>
+        <ToolPhotoPanel toolId={tool.id} hasPhoto={Boolean(tool.hasPhoto)} editable={canManagePhoto} />
+
+        <Divider sx={{ my: 2 }} />
+        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2, rowGap: 2, mb: 3 }}>
+          <Field label="Состояние"><StatusBadge {...conditionBadge[tool.condition]} /></Field>
+          <Field label="Где находится"><Typography variant="body2">{getToolLocation(tool)}</Typography></Field>
           <Field label="На руках с">
-            <Typography variant="body2">
-              {tool.heldSince !== null ? formatUnix(tool.heldSince) : '—'}
-            </Typography>
+            <Typography variant="body2">{tool.heldSince !== null ? formatUnix(tool.heldSince) : '—'}</Typography>
           </Field>
         </Box>
 
         <Divider sx={{ mb: 2 }} />
-
-        <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
-          Изменить вручную
-        </Typography>
+        <Typography variant="subtitle2" sx={{ mb: 1.5 }}>Изменить вручную</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Для случаев вне выдачи и возврата: заметили повреждение или
-          инструмент отремонтирован.
+          Для случаев вне выдачи и возврата: заметили повреждение или инструмент отремонтирован.
         </Typography>
-
         <Stack spacing={2}>
           {generalError && <Alert severity="error">{generalError}</Alert>}
           {writeOff.error && !confirmOpen && (
             <Alert severity="error">
-              {writeOff.error instanceof ApiError
-                ? writeOff.error.message
-                : 'Не удалось списать инструмент. Проверьте соединение'}
+              {writeOff.error instanceof ApiError ? writeOff.error.message : 'Не удалось списать инструмент. Проверьте соединение'}
             </Alert>
           )}
           {isSuccess && <Alert severity="success">Сохранено</Alert>}
-
           <TextField
             select
             label="Состояние"
@@ -234,12 +184,9 @@ function ToolDetailsBody({ tool, update, writeOff, onClose, onWrittenOff }: Tool
             fullWidth
           >
             {conditions.map((value) => (
-              <MenuItem key={value} value={value}>
-                {conditionBadge[value].label}
-              </MenuItem>
+              <MenuItem key={value} value={value}>{conditionBadge[value].label}</MenuItem>
             ))}
           </TextField>
-
           <TextField
             label="Комментарий"
             value={comment}
@@ -259,19 +206,9 @@ function ToolDetailsBody({ tool, update, writeOff, onClose, onWrittenOff }: Tool
 
       <Divider />
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center', px: 3, py: 2 }}>
-        {canWriteOff && (
-          <Button
-            color="error"
-            onClick={() => setConfirmOpen(true)}
-            disabled={isPending}
-          >
-            Списать
-          </Button>
-        )}
+        {canWriteOff && <Button color="error" onClick={() => setConfirmOpen(true)} disabled={isPending}>Списать</Button>}
         <Box sx={{ flexGrow: 1 }} />
-        <Button onClick={onClose} disabled={isPending}>
-          Закрыть
-        </Button>
+        <Button onClick={onClose} disabled={isPending}>Закрыть</Button>
         <Button
           variant="contained"
           onClick={handleSave}
@@ -282,35 +219,25 @@ function ToolDetailsBody({ tool, update, writeOff, onClose, onWrittenOff }: Tool
         </Button>
       </Stack>
 
-      <Dialog
-        open={confirmOpen}
-        onClose={() => !writeOff.isPending && setConfirmOpen(false)}
-      >
+      <Dialog open={confirmOpen} onClose={() => !writeOff.isPending && setConfirmOpen(false)}>
         <DialogTitle>Списать инструмент?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            «{tool.name}» исчезнет из реестра. Действие необратимо; записи в
-            журнале останутся.
+            «{tool.name}» исчезнет из реестра. Действие необратимо; записи в журнале останутся.
           </DialogContentText>
           {writeOff.error && (
             <Alert severity="error" sx={{ mt: 2 }}>
-              {writeOff.error instanceof ApiError
-                ? writeOff.error.message
-                : 'Не удалось списать инструмент. Проверьте соединение'}
+              {writeOff.error instanceof ApiError ? writeOff.error.message : 'Не удалось списать инструмент. Проверьте соединение'}
             </Alert>
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirmOpen(false)} disabled={writeOff.isPending}>
-            Отмена
-          </Button>
+          <Button onClick={() => setConfirmOpen(false)} disabled={writeOff.isPending}>Отмена</Button>
           <Button
             color="error"
             onClick={handleWriteOff}
             disabled={writeOff.isPending}
-            startIcon={
-              writeOff.isPending ? <CircularProgress size={16} color="inherit" /> : undefined
-            }
+            startIcon={writeOff.isPending ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
             Списать
           </Button>
@@ -320,14 +247,10 @@ function ToolDetailsBody({ tool, update, writeOff, onClose, onWrittenOff }: Tool
   );
 }
 
-/* --------------------------------- Helpers --------------------------------- */
-
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <Box>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>
-        {label}
-      </Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>{label}</Typography>
       {children}
     </Box>
   );

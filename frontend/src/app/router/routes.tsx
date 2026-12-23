@@ -26,7 +26,10 @@ import ScanPage from '../../pages/scan/ScanPage';
 import OperationPage from '../../pages/operation/OperationPage';
 import QrPage from '../../pages/qr/QrPage';
 import { IssuerOfflineProvider } from '../providers/IssuerOfflineProvider';
+import { JournalExportDialogProvider } from '../providers/JournalExportDialogProvider';
 import OwnerOverviewPage from '../../pages/overview/OwnerOverviewPage';
+
+import { DownloadIcon } from '../../shared/Icons';
 
 export type Role = 'Owner' | 'Issuer' | 'Worker';
 
@@ -46,8 +49,7 @@ export interface RouteHandle {
     };
     /** Primary (contained) button; desktop only. */
     primaryAction?: TopAppBarAction & {
-      /** Marks actions whose handler is attached by useTopBar(). */
-      id?: 'addTool';
+      id?: 'addTool' | 'exportJournal';
     };
   };
 }
@@ -78,21 +80,26 @@ function LayoutByRole() {
   switch (user.role) {
     case 'Owner':
       return (
-        <AddToolDialogProvider>
-          <StickersDialogProvider>
-            <OwnerShell />
-          </StickersDialogProvider>
-        </AddToolDialogProvider>
+        <JournalExportDialogProvider>
+          <AddToolDialogProvider>
+            <StickersDialogProvider>
+              <OwnerShell />
+            </StickersDialogProvider>
+          </AddToolDialogProvider>
+        </JournalExportDialogProvider>
       );
+
     case 'Issuer':
       return (
-        <AddToolDialogProvider>
-          <StickersDialogProvider>
-            <IssuerOfflineProvider>
-              <MobileLayout />
-            </IssuerOfflineProvider>
-          </StickersDialogProvider>
-        </AddToolDialogProvider>
+        <JournalExportDialogProvider>
+          <AddToolDialogProvider>
+            <StickersDialogProvider>
+              <IssuerOfflineProvider>
+                <MobileLayout />
+              </IssuerOfflineProvider>
+            </StickersDialogProvider>
+          </AddToolDialogProvider>
+        </JournalExportDialogProvider>
       );
     case 'Worker':
       return (
@@ -208,7 +215,10 @@ export const router = createBrowserRouter([
                             // onClick (open the stickers dialog) is attached by useTopBar()
                             secondaryAction: { id: 'stickers', label: 'Печать/Загрузка наклеек', icon: <PrintIcon /> },
                             // onClick (open the dialog) is attached by useTopBar()
-                            primaryAction: { id: 'addTool', label: 'Добавить инструмент', icon: <AddIcon /> },
+                            primaryAction: { 
+                              id: 'addTool', 
+                              label: 'Добавить инструмент', 
+                              icon: <AddIcon /> },
                           },
                         } satisfies RouteHandle,
                       },
@@ -216,7 +226,14 @@ export const router = createBrowserRouter([
                         path: '/journal',
                         element: <JournalPage />,
                         handle: {
-                          topBar: { title: 'Журнал операций', statusLabel: 'В сети' },
+                          topBar: { 
+                            title: 'Журнал операций', 
+                            statusLabel: 'В сети',
+                            primaryAction: {
+                              id: 'exportJournal',
+                              label: 'Экспортировать журнал',
+                              icon: <DownloadIcon />,
+                            }, },
                         } satisfies RouteHandle,
                       },
                     ],
