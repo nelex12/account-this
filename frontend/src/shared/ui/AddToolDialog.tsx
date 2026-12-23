@@ -1,6 +1,4 @@
 // Dialog for creating a tool: POST /api/tools (Issuer, Owner).
-// The request accepts a required name and an optional comment. The server creates
-// the tool in the Good state with no holder; an empty comment is stored as null.
 import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -12,12 +10,18 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
+
+import { useQueryClient } from '@tanstack/react-query';
 
 import { ApiError } from '../../api/auth';
-import { useCreateTool } from '../../api/tools';
+import { queryKeys } from '../../api/queryKeys';
+import { uploadToolPhoto, useCreateTool } from '../../api/tools';
 
-/** api.yaml CreateToolRequest.name maxLength. */
 export const TOOL_NAME_MAX_LENGTH = 100;
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 interface AddToolDialogProps {
   open: boolean;
@@ -27,15 +31,22 @@ interface AddToolDialogProps {
 export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
   const [name, setName] = useState('');
   const [comment, setComment] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [createdToolId, setCreatedToolId] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [touched, setTouched] = useState(false);
+  const { mutateAsync, isPending, error, reset } = useCreateTool();
+  const queryClient = useQueryClient();
 
-  const { mutate, isPending, error, reset } = useCreateTool();
-
-  // Fresh form (and no stale error) each time the dialog opens
   useEffect(() => {
     if (open) {
       setName('');
       setComment('');
+      setPhoto(null);
+      setPhotoError(null);
+      setCreatedToolId(null);
+      setUploadingPhoto(false);
       setTouched(false);
       reset();
     }
@@ -48,58 +59,108 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
       : touched && trimmedName.length === 0
         ? 'Введите название инструмента'
         : null;
-
-  // Server-side validation messages (400), if any
-  const serverNameError =
-    error instanceof ApiError ? error.fieldErrors?.name?.[0] : undefined;
-  const serverCommentError =
-    error instanceof ApiError ? error.fieldErrors?.comment?.[0] : undefined;
-
-  // Anything else (403, 5xx, network): shown above the form
+  const serverNameError = error instanceof ApiError ? error.fieldErrors?.name?.[0] : undefined;
+  const serverCommentError = error instanceof ApiError ? error.fieldErrors?.comment?.[0] : undefined;
   const generalError =
     error && !serverNameError && !serverCommentError
       ? error instanceof ApiError
         ? error.message
         : 'Не удалось добавить инструмент. Проверьте соединение'
       : null;
-
   const nameError = localError ?? serverNameError ?? null;
+  const busy = isPending || uploadingPhoto;
   const canSubmit =
-    trimmedName.length > 0 && name.length <= TOOL_NAME_MAX_LENGTH && !isPending;
+    (createdToolId !== null || (trimmedName.length > 0 && name.length <= TOOL_NAME_MAX_LENGTH)) &&
+    !busy;
 
   const handleClose = () => {
-    if (!isPending) onClose();
+    if (!busy) onClose();
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handlePhotoChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const next = event.target.files?.[0] ?? null;
+    event.target.value = '';
+    setPhotoError(null);
+    if (!next) return;
+    if (!ACCEPTED_TYPES.includes(next.type)) {
+      setPhoto(null);
+      setPhotoError('Выберите изображение JPEG, PNG или WebP.');
+      return;
+    }
+    if (next.size > MAX_PHOTO_BYTES) {
+      setPhoto(null);
+      setPhotoError('Размер файла не должен превышать 10 МиБ.');
+      return;
+    }
+    setPhoto(next);
+  };
+
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setTouched(true);
     if (!canSubmit) return;
 
-    mutate(
-      {
-        name: trimmedName,
-        // The API accepts a nullable comment; normalize whitespace-only input to null.
-        comment: comment.trim() || null,
-      },
-      { onSuccess: onClose },
-    );
+    let toolId = createdToolId;
+    if (!toolId) {
+      try {
+        const created = await mutateAsync({
+          name: trimmedName,
+          comment: comment.trim() || null,
+        });
+        toolId = created.id;
+        setCreatedToolId(toolId);
+      } catch {
+        return;
+      }
+    }
+
+    if (photo) {
+      setUploadingPhoto(true);
+      setPhotoError(null);
+      try {
+        await uploadToolPhoto(toolId, photo);
+        await queryClient.invalidateQueries({ queryKey: queryKeys.tools });
+      } catch (cause) {
+        setPhotoError(
+          cause instanceof Error
+            ? `Инструмент создан, но фото не сохранено: ${cause.message}. Нажмите «Повторить загрузку».`
+            : 'Инструмент создан, но не удалось сохранить фото. Повторите загрузку.',
+        );
+        setUploadingPhoto(false);
+        return;
+      }
+      setUploadingPhoto(false);
+    }
+    onClose();
   };
+
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!photo) {
+      setPhotoPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(photo);
+    setPhotoPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
 
   return (
     <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={(event) => void handleSubmit(event)} noValidate>
         <DialogTitle>Добавить инструмент</DialogTitle>
-
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>
             Инструмент появится в реестре вашей компании. Идентификатор
             присваивается автоматически — по нему печатается QR-наклейка.
           </DialogContentText>
-
           <Stack spacing={2}>
             {generalError && <Alert severity="error">{generalError}</Alert>}
-
+            {createdToolId && (
+              <Alert severity="info">
+                Инструмент уже создан. Осталось сохранить выбранное фото.
+              </Alert>
+            )}
             <TextField
               autoFocus
               required
@@ -112,14 +173,10 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
               }}
               onBlur={() => setTouched(true)}
               error={nameError !== null}
-              helperText={
-                nameError ??
-                `Марка и модель · ${name.length}/${TOOL_NAME_MAX_LENGTH}`
-              }
-              disabled={isPending}
+              helperText={nameError ?? `Марка и модель · ${name.length}/${TOOL_NAME_MAX_LENGTH}`}
+              disabled={busy || Boolean(createdToolId)}
               fullWidth
             />
-
             <TextField
               label="Комментарий"
               placeholder="Описание состояния оборудования"
@@ -130,11 +187,53 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
               }}
               error={Boolean(serverCommentError)}
               helperText={serverCommentError ?? 'Необязательное описание инструмента'}
-              disabled={isPending}
+              disabled={busy || Boolean(createdToolId)}
               multiline
               minRows={2}
               fullWidth
             />
+
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>Фото инструмента</Typography>
+              {photoPreviewUrl ? (
+                <Box
+                  component="img"
+                  src={photoPreviewUrl}
+                  alt="Предпросмотр фото инструмента"
+                  sx={{
+                    display: 'block',
+                    width: '100%',
+                    maxHeight: 220,
+                    objectFit: 'contain',
+                    borderRadius: 1.5,
+                    bgcolor: 'action.hover',
+                    mb: 1,
+                  }}
+                />
+              ) : (
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  Фото можно добавить сейчас или позже в разделе «Подробнее».
+                </Typography>
+              )}
+              <Button component="label" variant="outlined" size="small" disabled={busy}>
+                {photo ? 'Выбрать другое фото' : 'Выбрать фото'}
+                <input
+                  hidden
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handlePhotoChange}
+                />
+              </Button>
+              {photo && (
+                <Button size="small" onClick={() => setPhoto(null)} disabled={busy} sx={{ ml: 1 }}>
+                  Убрать
+                </Button>
+              )}
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 1, ml: 1 }}>
+                JPEG, PNG или WebP · до 10 МиБ и 40 Мп.
+              </Typography>
+              {photoError && <Alert severity="error" sx={{ mt: 1 }}>{photoError}</Alert>}
+            </Box>
 
             <DialogContentText variant="body2">
               Новый инструмент создаётся в состоянии «Исправен» и без держателя.
@@ -142,18 +241,15 @@ export default function AddToolDialog({ open, onClose }: AddToolDialogProps) {
             </DialogContentText>
           </Stack>
         </DialogContent>
-
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={handleClose} disabled={isPending}>
-            Отмена
-          </Button>
+          <Button onClick={handleClose} disabled={busy}>Отмена</Button>
           <Button
             type="submit"
             variant="contained"
             disabled={!canSubmit}
-            startIcon={isPending ? <CircularProgress size={16} color="inherit" /> : undefined}
+            startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
-            Добавить
+            {uploadingPhoto ? 'Загрузка фото…' : createdToolId ? 'Повторить загрузку' : 'Добавить'}
           </Button>
         </DialogActions>
       </form>

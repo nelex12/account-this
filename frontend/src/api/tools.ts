@@ -9,35 +9,19 @@ import { ApiError } from './auth';
 import { apiFetch } from './http';
 import { queryKeys } from './queryKeys';
 
-/*
- * Wired to the backend: GET /api/tools, GET /api/tools/{id}, POST /api/tools,
- * PATCH /api/tools/{id}, DELETE /api/tools/{id}.
- */
-
-/* --------------------------------- helpers --------------------------------- */
-
 interface ProblemBody {
   detail?: unknown;
   errors?: Record<string, string[]>;
 }
 
-/** Parsed ProblemDetails / ValidationProblemDetails, or null if there is no JSON body. */
 async function readProblem(response: Response): Promise<ProblemBody | null> {
   try {
     return (await response.json()) as ProblemBody;
   } catch {
-    return null; // 401/403 from the JWT layer come without a body
+    return null;
   }
 }
 
-/**
- * Throws ApiError for a non-2xx response:
- *  - 403 -> role has no access;
- *  - 400 -> ValidationProblemDetails: messages per field go to ApiError.fieldErrors
- *    (keys are JSON field names, e.g. `name`, `condition`, `id`);
- *  - 415 -> body was not sent as application/json;
- *  - others -> ProblemDetails.detail (Russian, meant for the user) if present.
- */
 async function failFrom(response: Response, fallback: string): Promise<never> {
   if (response.status === 403) {
     throw new ApiError('Нет доступа к инструментам для вашей роли', 403);
@@ -50,35 +34,33 @@ async function failFrom(response: Response, fallback: string): Promise<never> {
     throw new ApiError(first ?? 'Некорректные данные', 400, body.errors);
   }
 
+  if (response.status === 413) {
+    throw new ApiError('Фото слишком большое. Максимальный размер — 10 МиБ и 40 Мп', 413);
+  }
+
   if (response.status === 415) {
-    throw new ApiError('Сервер не принял формат запроса (ожидается JSON)', 415);
+    throw new ApiError('Неподдерживаемый формат файла. Выберите JPEG, PNG или WebP', 415);
   }
 
   const detail = typeof body?.detail === 'string' ? body.detail : undefined;
   throw new ApiError(detail ?? `${fallback} (${response.status})`, response.status);
 }
 
-/* ------------------------------- Raw functions ------------------------------ */
-
-/** GET /api/tools — Issuer, Owner. Active (not written-off) tools of the caller's company. */
+/** GET /api/tools — Issuer, Owner. */
 export async function getTools(): Promise<Tool[]> {
   const response = await apiFetch('/api/tools');
   if (!response.ok) return failFrom(response, 'Не удалось загрузить инструменты');
   return (await response.json()) as Tool[];
 }
 
-/** GET /api/tools/{id} — Issuer, Owner. Includes written-off tools; 404 for other companies. */
+/** GET /api/tools/{id} — Issuer, Owner. */
 export async function getTool(id: string): Promise<Tool> {
   const response = await apiFetch(`/api/tools/${encodeURIComponent(id)}`);
   if (!response.ok) return failFrom(response, 'Не удалось загрузить инструмент');
   return (await response.json()) as Tool;
 }
 
-/**
- * POST /api/tools — Issuer, Owner. 201 + the created Tool (id assigned by the DB).
- * 400 = ValidationProblemDetails: messages per field are in ApiError.fieldErrors
- * (key `name`). The tool is always created Good / no comment / no holder.
- */
+/** POST /api/tools — Issuer, Owner. */
 export async function createTool(payload: CreateToolRequest): Promise<Tool> {
   const response = await apiFetch('/api/tools', {
     method: 'POST',
@@ -89,11 +71,7 @@ export async function createTool(payload: CreateToolRequest): Promise<Tool> {
   return (await response.json()) as Tool;
 }
 
-/**
- * PATCH /api/tools/{id} — Issuer, Owner. 200 without body.
- * A field that is absent (or null) is unchanged; `comment: ""` clears the comment.
- * Allowed for written-off tools too. 404 = no such tool in the caller's company.
- */
+/** PATCH /api/tools/{id} — Issuer, Owner. */
 export async function updateToolCondition(
   id: string,
   payload: UpdateToolConditionRequest,
@@ -106,11 +84,7 @@ export async function updateToolCondition(
   if (!response.ok) return failFrom(response, 'Не удалось обновить инструмент');
 }
 
-/**
- * DELETE /api/tools/{id} — Owner only. Writes the tool off (is_active = false):
- * irreversible, repeat call is also 200. The tool disappears from GET /api/tools
- * but stays in GET /api/tools/{id} and in the journal. 200 without body.
- */
+/** DELETE /api/tools/{id} — Owner only. */
 export async function deleteTool(id: string): Promise<void> {
   const response = await apiFetch(`/api/tools/${encodeURIComponent(id)}`, {
     method: 'DELETE',
@@ -118,13 +92,35 @@ export async function deleteTool(id: string): Promise<void> {
   if (!response.ok) return failFrom(response, 'Не удалось списать инструмент');
 }
 
-/* ---------------------------------- Hooks ----------------------------------- */
+/** GET /api/tools/{id}/photo — returns the processed WebP image. */
+export async function getToolPhoto(id: string): Promise<Blob> {
+  const response = await apiFetch(`/api/tools/${encodeURIComponent(id)}/photo`);
+  if (!response.ok) return failFrom(response, 'Не удалось загрузить фото инструмента');
+  return response.blob();
+}
+
+/** PUT /api/tools/{id}/photo — multipart/form-data with the `photo` field. */
+export async function uploadToolPhoto(id: string, photo: File): Promise<void> {
+  const body = new FormData();
+  body.append('photo', photo);
+
+  const response = await apiFetch(`/api/tools/${encodeURIComponent(id)}/photo`, {
+    method: 'PUT',
+    body,
+  });
+  if (!response.ok) return failFrom(response, 'Не удалось сохранить фото инструмента');
+}
+
+/** DELETE /api/tools/{id}/photo. */
+export async function deleteToolPhoto(id: string): Promise<void> {
+  const response = await apiFetch(`/api/tools/${encodeURIComponent(id)}/photo`, {
+    method: 'DELETE',
+  });
+  if (!response.ok) return failFrom(response, 'Не удалось удалить фото инструмента');
+}
 
 export function useTools() {
-  return useQuery({
-    queryKey: queryKeys.tools,
-    queryFn: getTools,
-  });
+  return useQuery({ queryKey: queryKeys.tools, queryFn: getTools });
 }
 
 export function useTool(id: string) {
@@ -132,6 +128,15 @@ export function useTool(id: string) {
     queryKey: [...queryKeys.tools, id],
     queryFn: () => getTool(id),
     enabled: Boolean(id),
+  });
+}
+
+export function useToolPhoto(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...queryKeys.tools, id, 'photo'],
+    queryFn: () => getToolPhoto(id),
+    enabled: Boolean(id) && enabled,
+    staleTime: Infinity,
   });
 }
 
@@ -146,14 +151,8 @@ export function useCreateTool() {
 export function useUpdateToolCondition() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: UpdateToolConditionRequest;
-    }) => updateToolCondition(id, payload),
-    // ['tools'] is a prefix of ['tools', id], so the list and the opened tool both refetch
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateToolConditionRequest }) =>
+      updateToolCondition(id, payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.tools }),
   });
 }
@@ -163,5 +162,29 @@ export function useDeleteTool() {
   return useMutation({
     mutationFn: deleteTool,
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.tools }),
+  });
+}
+
+export function useUploadToolPhoto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, photo }: { id: string; photo: File }) => uploadToolPhoto(id, photo),
+    onSuccess: (_data, variables) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.tools }),
+        qc.invalidateQueries({ queryKey: [...queryKeys.tools, variables.id, 'photo'] }),
+      ]),
+  });
+}
+
+export function useDeleteToolPhoto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: deleteToolPhoto,
+    onSuccess: (_data, id) => {
+      // A deleted photo must not be refetched (the endpoint would now return 404).
+      qc.removeQueries({ queryKey: [...queryKeys.tools, id, 'photo'], exact: true });
+      return qc.invalidateQueries({ queryKey: queryKeys.tools });
+    },
   });
 }
