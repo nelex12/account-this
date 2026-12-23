@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Npgsql;
 
 namespace AccountThis.Worker;
@@ -37,11 +38,12 @@ internal sealed class TelegramDeliveryWorker(
                 JOIN companies c ON c.id = u.company_id
                 WHERE u.role = 'Owner' AND u.is_active AND u.is_approved
             ), candidates AS (
-                SELECT o.binding_id, 'session' AS kind, n.id AS source_id, NULL::text AS tool_name,
+                SELECT o.binding_id, CASE n.type WHEN 'SessionReuseDetected' THEN 'session' ELSE 'suspicious_sync' END AS kind,
+                       n.id AS source_id, n.flags::text AS details,
                        n.occurred_at AS event_time
                 FROM owners o
                 JOIN notifications n ON n.company_id = o.company_id
-                WHERE n.type = 'SessionReuseDetected'
+                WHERE n.type IN ('SessionReuseDetected', 'SuspiciousSync')
                   AND n.id > o.linked_after_notification_id
                   AND n.occurred_at >= floor(extract(epoch FROM o.linked_at))::bigint
                 UNION ALL
@@ -53,7 +55,7 @@ internal sealed class TelegramDeliveryWorker(
                 WHERE h.action = 'TAKE' AND o.return_due_hours IS NOT NULL
                   AND h.qr_timestamp <= floor(extract(epoch FROM now()))::bigint - o.return_due_hours::bigint * 3600
             )
-            SELECT b.id, b.chat_id, c.kind, c.source_id, c.tool_name
+            SELECT b.id, b.chat_id, c.kind, c.source_id, c.details
             FROM candidates c
             JOIN telegram_bindings b ON b.id = c.binding_id
             LEFT JOIN telegram_deliveries d
@@ -78,9 +80,12 @@ internal sealed class TelegramDeliveryWorker(
             chatId = reader.GetInt64(1);
             kind = reader.GetString(2);
             sourceId = reader.GetInt64(3);
-            text = kind == "session"
-                ? "AccountThis: возможна кража сессии. Подробности доступны в уведомлениях компании."
-                : $"AccountThis: инструмент «{reader.GetString(4)}» не вернули в срок.";
+            text = kind switch
+            {
+                "session" => "AccountThis: возможна кража сессии. Подробности доступны в уведомлениях компании.",
+                "suspicious_sync" => SuspiciousSyncText(reader.GetString(4)),
+                _ => $"AccountThis: инструмент «{reader.GetString(4)}» не вернули в срок."
+            };
         }
 
         // Check for a delivery that committed while the candidate query acquired its row lock.
@@ -122,5 +127,12 @@ internal sealed class TelegramDeliveryWorker(
         await save.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    private static string SuspiciousSyncText(string flagsJson)
+    {
+        var flags = JsonSerializer.Deserialize<Dictionary<string, int>>(flagsJson)!;
+        var details = string.Join(", ", flags.Select(flag => $"{flag.Key} — {flag.Value}"));
+        return $"AccountThis: при синхронизации обнаружены подозрительные записи журнала.\nФлаги: {details}.\nПодробности доступны в уведомлениях компании.";
     }
 }

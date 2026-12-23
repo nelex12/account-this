@@ -58,6 +58,10 @@ public class TelegramNotificationsTests(ApiFactory factory)
                 (gen_random_uuid(), @company, 'SessionReuseDetected', @employee, @now),
                 (gen_random_uuid(), @company, 'SessionReuseDetected', @employee, @now - 600),
                 (gen_random_uuid(), @other, 'SessionReuseDetected', @other_owner, @now);
+            INSERT INTO notifications (event_id, company_id, type, user_id, flags, occurred_at) VALUES
+                (gen_random_uuid(), @company, 'SuspiciousSync', @issuer, '{"INVALID_WORKER_SIG": 2, "TIME_DRIFT": 1}', @now),
+                (gen_random_uuid(), @company, 'SuspiciousSync', @issuer, '{"UNKNOWN_TOOL": 1}', @now - 600),
+                (gen_random_uuid(), @other, 'SuspiciousSync', @other_owner, '{"UNKNOWN_TOOL": 1}', @now);
             INSERT INTO rental_logs (company_id, issuer_id, tool_id, worker_id, action, tool_condition,
                                      qr_timestamp, worker_signature, signed_payload, scanned_at, validation_flag)
             SELECT @company, @issuer, tool, @employee, operation::rental_action, 'Good',
@@ -82,10 +86,18 @@ public class TelegramNotificationsTests(ApiFactory factory)
         using var delivery = new TelegramDeliveryWorker(db, bot, NullLogger<TelegramDeliveryWorker>.Instance);
         Assert.True(await delivery.DeliverNextAsync(default));
         Assert.True(await delivery.DeliverNextAsync(default));
+        Assert.True(await delivery.DeliverNextAsync(default));
         Assert.False(await delivery.DeliverNextAsync(default));
         Assert.Collection(telegram.Sent,
             alert => { Assert.Equal(42, alert.Chat); Assert.Contains("Перфоратор", alert.Text); },
-            alert => { Assert.Equal(42, alert.Chat); Assert.Contains("возможна кража сессии", alert.Text); });
+            alert => { Assert.Equal(42, alert.Chat); Assert.Contains("возможна кража сессии", alert.Text); },
+            alert =>
+            {
+                Assert.Equal(42, alert.Chat);
+                Assert.Contains("подозрительные записи журнала", alert.Text);
+                Assert.Contains("INVALID_WORKER_SIG — 2", alert.Text);
+                Assert.Contains("TIME_DRIFT — 1", alert.Text);
+            });
 
         Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAs(owner, HttpMethod.Delete, Settings + "/telegram")).StatusCode);
         settings = await (await _client.SendAs(owner, HttpMethod.Get, Settings)).ReadJsonAsync();
