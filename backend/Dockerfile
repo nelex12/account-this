@@ -7,20 +7,17 @@ WORKDIR /src
 
 # Сначала копируем только csproj и восстанавливаем пакеты -
 # так Docker закэширует этот шаг, и при изменении только кода пересборка будет быстрее.
-# --mount=type=cache хранит скачанные NuGet-пакеты между сборками: после изменения csproj
-# (новый пакет) докачивается только новое, а не все пакеты заново. sharing=locked: backend и worker собираются
-# параллельно с одним кэшем, и одновременные restore в него мешали бы друг другу
+# Храним пакеты в слое restore вместе с project.assets.json, чтобы publish
+# работал даже после очистки отдельного кэша BuildKit.
 COPY AccountThis.Shared/AccountThis.Shared.csproj AccountThis.Shared/
 COPY AccountThis.Api/AccountThis.Api.csproj AccountThis.Api/
-RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
-    dotnet restore AccountThis.Api/AccountThis.Api.csproj
+RUN dotnet restore AccountThis.Api/AccountThis.Api.csproj
 
-# Теперь копируем весь остальной код и собираем (пакеты берутся из того же кэша)
+# Теперь копируем весь остальной код и собираем
 COPY AccountThis.Shared/ AccountThis.Shared/
 COPY AccountThis.Api/ AccountThis.Api/
 WORKDIR /src/AccountThis.Api
-RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
-    dotnet publish -c Release -o /app/publish --no-restore
+RUN dotnet publish -c Release -o /app/publish --no-restore
 
 # --- Стадия 2: рантайм ---
 # Лёгкий образ, тут нет компилятора - только то, что нужно чтобы ЗАПУСТИТЬ приложение
